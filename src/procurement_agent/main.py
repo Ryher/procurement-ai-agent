@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import Engine
 
+from procurement_agent.agent.llm import LLMClient
 from procurement_agent.api.routes import router
 from procurement_agent.config import get_settings
 from procurement_agent.db.seed import init_db
@@ -11,9 +12,13 @@ from procurement_agent.db.session import make_engine, make_session_factory
 from procurement_agent.erp.client import ErpClient
 
 
-def create_app(engine: Engine | None = None, erp_client: ErpClient | None = None) -> FastAPI:
-    """Build the app. Tests pass their own engine and ERP client, so startup never touches
-    PostgreSQL or the network."""
+def create_app(
+    engine: Engine | None = None,
+    erp_client: ErpClient | None = None,
+    llm: LLMClient | None = None,
+) -> FastAPI:
+    """Build the app. Tests pass their own engine, ERP client and LLM, so startup never
+    touches PostgreSQL or the network."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -25,6 +30,7 @@ def create_app(engine: Engine | None = None, erp_client: ErpClient | None = None
             timeout_s=settings.erp_timeout_s,
             max_attempts=settings.erp_max_attempts,
         )
+        app.state.llm = llm  # None: created on first use (see dependencies.get_llm)
         init_db(db_engine, app.state.session_factory)
         yield
         if erp_client is None:

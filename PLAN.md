@@ -91,30 +91,31 @@ _Verified: also a real 3 s client timeout against the container → retry gets 2
 
 **Goal:** the tool loop works end to end with the FakeLLM.
 
-- [ ] `get_llm` dependency in `dependencies.py`
-- [ ] `agent/llm.py`:
-  - [ ] `LLMClient` Protocol: `create(system, messages, tools) -> anthropic.types.Message`
-  - [ ] `AnthropicLLMClient` (model, adaptive thinking, `output_config.effort`, `max_tokens=16000`; refusal fallback only if `LLM_REFUSAL_FALLBACK` and the model starts with `claude-opus-` / `claude-sonnet-`, otherwise log a warning)
-- [ ] `tests/fakes.py` (write this **first**):
-  - [ ] `FakeLLM(scripted_messages)` records requests and **validates the structure like the real API** (alternating roles, user first, every `tool_use` paired with a `tool_result` in the next message, `tool_result` blocks first, does not end with an assistant message)
-  - [ ] helpers `tool_use(name, input)`, `text(...)`, `refusal()`, `max_tokens()` that build real `anthropic.types.Message` objects
-- [ ] `tests/test_fake_llm.py`: the validator rejects broken conversations
-- [ ] `agent/prompts.py`: system prompt per SPEC §7.4 (English singular search keywords, deriving the cost center from the department, one clarification message for all missing points, precise rejection rule); cost centers included statically
-- [ ] `agent/tools.py`:
-  - [ ] JSON schemas for the 5 tools (`strict: true`, `additionalProperties: false`, `amount` as a string)
-  - [ ] handlers return `ToolOutcome(content, is_error, terminal, status_change)`
-  - [ ] `search_articles` (uses `domain/search.py`), `check_budget`, `ask_clarification`, `propose_requisition`, `reject_request`
-- [ ] `agent/orchestrator.py` per SPEC §7.2:
-  - [ ] first user message in the "Requester / Purchase request" format
-  - [ ] step counter per run; `MAX_AGENT_STEPS` → `FAILED`
-  - [ ] `stop_reason` handling: `tool_use` / `end_turn` → clarification / `refusal` and everything else → `FAILED`, **not persisted**
-  - [ ] run tools in order, the first successful terminal tool wins, later ones get `is_error` "not executed"
-  - [ ] **atomic turn persistence**: the assistant message (`model_dump(mode="json", exclude_none=True)`), the tool-result message and the status change in one transaction
-  - [ ] `apply_reply(request, message)`: append the text block to the final user message, or as a new user message
-  - [ ] top-level `try/except` → `FAILED` / `ERP_FAILED` with `last_error` and an `error` event
-  - [ ] `submit_request(...)`: `SUBMITTING` (commit) → ERP call without a lock → in one transaction `SUBMITTED` + requisition number + budget charge, or `ERP_FAILED`
-  - [ ] events for each `llm_call`, `tool_call` and `tool_result`
-- [ ] `tests/test_orchestrator.py`: invalid proposal → `is_error` → the model corrects itself; two terminal tools → only the first runs; step limit is per run; refusal is not persisted and retry works; `max_tokens` → `FAILED`; a tool exception → `FAILED` with nothing partial persisted; reply after `ask_clarification` and after an `end_turn` question passes the FakeLLM validator
+- [x] `get_llm` dependency in `dependencies.py`
+- [x] `agent/llm.py`:
+  - [x] `LLMClient` Protocol: `create(system, messages, tools) -> anthropic.types.Message`
+  - [x] `AnthropicLLMClient` (model, adaptive thinking, `output_config.effort`, `max_tokens=16000`; refusal fallback only if `LLM_REFUSAL_FALLBACK` and the model starts with `claude-opus-` / `claude-sonnet-`, otherwise log a warning)
+- [x] `tests/fakes.py` (write this **first**):
+  - [x] `FakeLLM(scripted_messages)` records requests and **validates the structure like the real API** (alternating roles, user first, every `tool_use` paired with a `tool_result` in the next message, `tool_result` blocks first, does not end with an assistant message)
+  - [x] helpers `tool_use(name, input)`, `text(...)`, `refusal()`, `max_tokens()` that build real `anthropic.types.Message` objects
+- [x] `tests/test_fake_llm.py`: the validator rejects broken conversations
+- [x] `agent/prompts.py`: system prompt per SPEC §7.4 (English singular search keywords, deriving the cost center from the department, one clarification message for all missing points, precise rejection rule); cost centers included statically
+- [x] `agent/tools.py`:
+  - [x] JSON schemas for the 5 tools (`strict: true`, `additionalProperties: false`, `amount` as a string)
+  - [x] handlers take a `ToolContext(session, approval_threshold)` and return `ToolOutcome(content, is_error, terminal, status, fields, event_data)`; they never write to the DB
+  - [x] `search_articles` (uses `domain/search.py`), `check_budget`, `ask_clarification`, `propose_requisition`, `reject_request`
+- [x] `agent/orchestrator.py` per SPEC §7.2, as class `Orchestrator` with one method per API operation (`create_request`, `reply`, `approve`, `reject`, `retry`):
+  - [x] first user message in the "Requester / Purchase request" format
+  - [x] step counter per run; `MAX_AGENT_STEPS` → `FAILED`
+  - [x] `stop_reason` handling: `tool_use` / `end_turn` → clarification / `refusal` and everything else → `FAILED`, **not persisted**
+  - [x] run tools in order, the first successful terminal tool wins, later ones get `is_error` "not executed"
+  - [x] **atomic turn persistence**: the assistant message (`model_dump(mode="json", exclude_none=True)`), the tool-result message and the status change in one transaction
+  - [x] `apply_reply(request, message)`: append the text block to the final user message, or as a new user message
+  - [x] top-level `try/except` → `FAILED` / `ERP_FAILED` with `last_error` and an `error` event
+  - [x] `submit_request(...)`: `SUBMITTING` (commit) → ERP call without a lock → in one transaction `SUBMITTED` + requisition number + budget charge, or `ERP_FAILED`
+  - [x] events for each `llm_call`, `tool_call` and `tool_result`
+- [x] `tests/test_orchestrator.py`: invalid proposal → `is_error` → the model corrects itself; two terminal tools → only the first runs; step limit is per run; refusal is not persisted and retry works; `max_tokens` → `FAILED`; a tool exception → `FAILED` with nothing partial persisted; reply after `ask_clarification` and after an `end_turn` question passes the FakeLLM validator; approve/reject; ERP outage → retry → exactly one requisition, budget charged once; stale recovery
+- [x] `tests/test_llm.py`: request parameters of `AnthropicLLMClient` (beta endpoint + `fallbacks: "default"` for Opus/Sonnet, plain endpoint + warning for Haiku), strict tool schemas
 
 **Done when:** `uv run pytest` is green.
 **Commit:** `feat: tool-calling agent with orchestrator loop`
