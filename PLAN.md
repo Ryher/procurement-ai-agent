@@ -152,14 +152,16 @@ _Verified: also a real 3 s client timeout against the container → retry gets 2
 
 **Goal:** the 5 demo scenarios from SPEC §14 work with the real model.
 
-- [ ] Create `.env` with `ANTHROPIC_API_KEY`
-- [ ] `docker compose up --build`, run scenarios 1–5 (including 4a–4c) through `/docs`; between runs reset with `docker compose down -v`
-- [ ] Tune the system prompt if the agent asks too much or too little
-- [ ] Optional: `tests/test_live.py` with `@pytest.mark.live` (skipped without a key)
-- [ ] Note the cost per scenario (from the Console) for the README
+- [x] Create `.env` with `ANTHROPIC_API_KEY`
+- [x] `docker compose up --build`, run scenarios 1–5 (including 4a–4c) through `/docs`; between runs reset with `docker compose down -v`
+- [x] Tune the system prompt if the agent asks too much or too little (not needed: every scenario reached its expected status on the first live run)
+- [x] Optional: `tests/test_live.py` with `@pytest.mark.live` (skipped without a key; `uv run pytest -m live`)
+- [x] Note the cost per scenario for the README
+
+_Live results (2026-12-07):_ scenario 1 with `claude-opus-5-5` (9 s); then, at the user's request, the cheapest model `claude-haiku-5-5` for all scenarios 1–5 plus a German request (2–7 s each). Final state: 7 SUBMITTED ↔ exactly 7 ERP requisitions (no duplicate in 4c), all budgets match. Prompt caching hits (~1.8k cached tokens per call). Token usage per scenario: ~6 uncached input, 250–600 output, 1.8–4.5k cache reads → far below one cent per scenario on Haiku 5.5.
 
 **Done when:** all 5 scenarios reach the expected final status.
-**Commit:** `chore: tune prompt after live run`
+**Commit:** `test: live smoke tests against the Claude API`
 
 ---
 
