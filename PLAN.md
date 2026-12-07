@@ -167,9 +167,10 @@ _Live results (2026-12-07):_ scenario 1 with `claude-opus-5-5` (9 s); then, at t
 
 ## M7 – README and CI (~20 min)
 
-- [ ] `README.md`: what and why, architecture diagram, state diagram, quickstart (`cp .env.example .env`, `docker compose up`), demo walkthrough with example requests, design decisions (LLM proposes, code decides; idempotency; FakeLLM), how to run the tests
-- [ ] `.github/workflows/ci.yml`: checkout → install uv → `uv sync` → `uv run ruff check` → `uv run pytest`
-- [ ] Final check: clean clone → `docker compose up` works
+- [x] `README.md`: what and why, architecture diagram, state diagram, quickstart (`cp .env.example .env`, `docker compose up`), demo walkthrough with example requests, design decisions (LLM proposes, code decides; idempotency; FakeLLM), how to run the tests
+- [x] `.github/workflows/ci.yml`: checkout → install uv → `uv sync` → `ruff check` + `ruff format --check` → `pytest` on SQLite **and** PostgreSQL (service container); second job builds and starts the Docker stack and checks `/health`. No secrets needed.
+- [x] `scripts/demo.py`: runs the demo scenarios against the running stack
+- [x] Final check: clean clone → `docker compose up` works (verified without `.env`: health ok, a request without a key ends in `FAILED`)
 
 **Commit:** `docs: readme and ci workflow`
 
