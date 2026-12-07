@@ -8,7 +8,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, Literal, get_args
 
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,8 @@ from procurement_agent.domain.rules import (
 from procurement_agent.domain.search import search_articles
 from procurement_agent.domain.state import Status
 
-CATEGORIES = ["it_hardware", "office_supplies", "furniture", "software"]
+Category = Literal["it_hardware", "office_supplies", "furniture", "software"]
+CATEGORIES: list[str] = list(get_args(Category))
 
 
 TOOLS: list[dict[str, Any]] = [

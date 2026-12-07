@@ -1,6 +1,6 @@
 # Procurement AI Agent: Specification
 
-**Version 1.1** (2026-12-07): incorporates an independent review, see the changelog in §16.
+**Version 1.2** (2026-12-07), see the changelog in §16.
 
 ## 1. Purpose
 
@@ -42,7 +42,7 @@ The project must be buildable in a few hours. It favors **clarity, correctness a
 │                     ├─ tool: propose_requisition → rules engine                 │
 │                     └─ tool: reject_request                                     │
 │                                                                                 │
-│  Rules engine ──► ERP client (httpx + tenacity) ─────────────┐                 │
+│  Rules engine ──► ERP client (httpx2 + tenacity) ────────────┐                 │
 │  Persistence: requests, conversation, events ──► PostgreSQL   │                 │
 └───────────────────────────────────────────────────────────────┼─────────────────┘
                                                                 ▼ HTTP
@@ -71,9 +71,9 @@ One Docker image is used for both Python services, each with its own start comma
 | Web | FastAPI + Pydantic v2 |
 | DB | PostgreSQL 16, SQLAlchemy 2.0 (sync); generic `JSON` column type so tests can use SQLite |
 | LLM | Official `anthropic` Python SDK, hand-written tool loop (the agent must pause and resume) |
-| HTTP to ERP | `httpx` (timeouts) + `tenacity` (retries) |
+| HTTP to ERP | `httpx2` (timeouts) + `tenacity` (retries); the same HTTP library the Anthropic SDK and Starlette's `TestClient` use |
 | Config | `pydantic-settings` + `.env` |
-| Tests | pytest, FakeLLM, `httpx.MockTransport`, SQLite in-memory |
+| Tests | pytest, FakeLLM, `httpx2.MockTransport`, SQLite in-memory (optionally PostgreSQL via `TEST_DATABASE_URL`) |
 | CI | GitHub Actions: `uv sync` + `pytest` on every push |
 | Container | Dockerfile + docker-compose |
 
@@ -353,7 +353,7 @@ Separate FastAPI app with an in-memory store (data is lost on restart, which is 
 
 ## 9. ERP client and error handling (`erp/client.py`)
 
-- `httpx.Client` with `ERP_TIMEOUT_S` (default 3 s).
+- `httpx2.Client` with `ERP_TIMEOUT_S` (default 3 s).
 - `tenacity`: `ERP_MAX_ATTEMPTS` (default 3), exponential backoff with jitter (≈0.5 s, 1 s, 2 s; set to 0 in tests).
   - Retried: timeouts, connection errors, HTTP 5xx, 429.
   - Not retried: other 4xx. These fail immediately.
@@ -466,7 +466,7 @@ All tests run offline.
 
 **Test infrastructure:**
 - SQLite in-memory engine with `StaticPool` and `check_same_thread=False`, so every session sees the same DB. A fresh schema and seed for each test.
-- The FastAPI `TestClient` with `app.dependency_overrides` for `get_session`, `get_llm` (FakeLLM) and `get_erp_client`. The ERP client either uses `httpx.MockTransport`, or `TestClient(erp_app)` as its transport for scenario tests.
+- The FastAPI `TestClient` with `app.dependency_overrides` for `get_session`, `get_llm` (FakeLLM) and `get_erp_client`. The ERP client either uses `httpx2.MockTransport`, or `TestClient(erp_app)` as its HTTP client for scenario tests.
 - In tests, the app startup does not touch PostgreSQL (the seed is called through the overridden session).
 
 **Required coverage:**
@@ -508,6 +508,8 @@ See [PLAN.md](PLAN.md).
 ---
 
 ## 16. Changelog
+
+**1.2** (2026-12-07): HTTP library for the ERP client is `httpx2` instead of `httpx` (found in M5: Starlette's `TestClient` and the Anthropic SDK use `httpx2`, and mixing both would let transport errors escape the retry logic).
 
 **1.1** (2026-12-07): after an independent review by three reviewers who had only this spec:
 - §7.2: precise conversation protocol: first message format, atomic turn persistence, reply as a text block next to the `tool_result`, refusals and partial turns are not persisted, step counter per run, handling of every `stop_reason`, first terminal tool wins.

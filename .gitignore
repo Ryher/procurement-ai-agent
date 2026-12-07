@@ -17,3 +17,7 @@ build/
 .vscode/
 .idea/
 .DS_Store
+
+# understand-anything knowledge graph (generated)
+.ua/
+.understand-anything/

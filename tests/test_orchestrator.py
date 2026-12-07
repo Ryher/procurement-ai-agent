@@ -1,5 +1,4 @@
 import json
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -9,8 +8,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from erp_simulator.main import SimulatorSettings
-from erp_simulator.main import create_app as create_erp_app
 from procurement_agent.agent import tools as tools_module
 from procurement_agent.agent.orchestrator import NOT_EXECUTED, Orchestrator
 from procurement_agent.config import Settings
@@ -18,18 +15,6 @@ from procurement_agent.db.models import Article, CostCenter, PurchaseRequest, Re
 from procurement_agent.domain.state import InvalidTransition, Status
 from procurement_agent.erp.client import ErpClient
 from tests.fakes import FakeLLM, assistant, refusal, text, tool_use, truncated
-
-
-@pytest.fixture
-def erp_http() -> Iterator[TestClient]:
-    app = create_erp_app(SimulatorSettings(_env_file=None, erp_timeout_sleep_s=0))
-    with TestClient(app, base_url="http://erp") as client:
-        yield client
-
-
-@pytest.fixture
-def erp_client(erp_http: TestClient) -> ErpClient:
-    return ErpClient(http_client=erp_http, max_attempts=3, backoff_initial_s=0)
 
 
 def make(

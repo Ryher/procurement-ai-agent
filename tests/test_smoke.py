@@ -12,7 +12,7 @@ from procurement_agent.db.seed import ARTICLES, COST_CENTERS, seed
 def test_agent_health(client: TestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "db": "ok"}
+    assert response.json() == {"status": "ok", "db": "ok", "erp": "ok"}
 
 
 def test_erp_health() -> None:

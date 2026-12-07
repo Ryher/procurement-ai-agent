@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from sqlalchemy import Engine
 
 from procurement_agent.agent.llm import LLMClient
-from procurement_agent.api.routes import router
+from procurement_agent.api.routes import register_exception_handlers, router
 from procurement_agent.config import get_settings
 from procurement_agent.db.seed import init_db
 from procurement_agent.db.session import make_engine, make_session_factory
@@ -45,6 +45,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.include_router(router)
+    register_exception_handlers(app)
     return app
 
 

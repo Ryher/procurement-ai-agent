@@ -19,7 +19,7 @@ Derived from [SPEC.md](SPEC.md). The spec is the source of truth. If implementat
 
 **Goal:** `docker compose up` starts db, agent and erp; `/health` answers on both services.
 
-- [x] `pyproject.toml` (src layout, hatchling); deps: `fastapi`, `uvicorn[standard]`, `sqlalchemy>=2`, `psycopg[binary]`, `pydantic-settings`, `httpx`, `tenacity`, `anthropic`; dev: `pytest`, `ruff`
+- [x] `pyproject.toml` (src layout, hatchling); deps: `fastapi`, `uvicorn[standard]`, `sqlalchemy>=2`, `psycopg[binary]`, `pydantic-settings`, `httpx2` (switched from `httpx` in M5), `tenacity`, `anthropic`; dev: `pytest`, `ruff`
 - [x] `src/procurement_agent/config.py`: `Settings` with all variables from SPEC §11
 - [x] `src/procurement_agent/db/session.py`: engine and session factory
 - [x] `src/procurement_agent/dependencies.py`: `get_session`, `get_app_settings` (`get_erp_client` follows in M3, `get_llm` in M4)
@@ -74,12 +74,12 @@ Derived from [SPEC.md](SPEC.md). The spec is the source of truth. If implementat
 - [x] `erp/client.py`:
   - [x] `ErpClient.create_requisition(payload, idempotency_key, *, on_attempt) -> ErpResult` (`replayed=True` on a 200 replay)
   - [x] `requisition_payload(request)` builds the SPEC §8 body
-  - [x] `httpx.Client(timeout=ERP_TIMEOUT_S)`, `tenacity` with `ERP_MAX_ATTEMPTS`, exponential backoff with jitter
+  - [x] `httpx2.Client(timeout=ERP_TIMEOUT_S)`, `tenacity` with `ERP_MAX_ATTEMPTS`, exponential backoff with jitter
   - [x] retry on timeout, connection error, 5xx, 429; no retry on other 4xx
   - [x] `on_attempt` callback so the caller can write `erp_attempt` events
   - [x] raises `ErpUnavailable` / `ErpRejected` after the final failure (`ErpRejected` also for a malformed 2xx body)
 - [x] `tests/test_erp_simulator.py`: idempotency, failure counter consumed only by POST (not by `/health`), `timeout` stores before sleeping (sleep set to 0 in tests), 400 without a key
-- [x] `tests/test_erp_client.py` (`httpx.MockTransport`, backoff set to 0 in tests): success after 2× 503; gives up after 3 attempts; one attempt only on 400; the same key on every attempt
+- [x] `tests/test_erp_client.py` (`httpx2.MockTransport`, backoff set to 0 in tests): success after 2× 503; gives up after 3 attempts; one attempt only on 400; the same key on every attempt
 
 **Done when:** `uv run pytest` is green; manual check: `docker compose up erp` + `curl` with the same key twice → same requisition number.
 _Verified: also a real 3 s client timeout against the container → retry gets 200 replay, one stored requisition (scenario 4c)._
@@ -126,20 +126,22 @@ _Verified: also a real 3 s client timeout against the container → retry gets 2
 
 **Goal:** the full API from SPEC §10, with all demo scenarios automated.
 
-- [ ] `api/schemas.py`: `CreateRequestIn`, `ReplyIn`, `DecisionIn`, `RequestOut`, `EventOut`, `ArticleOut`, `CostCenterOut`
-- [ ] `api/schemas.py`: `RequestOut` with all fields from SPEC §10, including `requester`, `decided_by`, `decision_comment`; money as strings
-- [ ] `api/routes.py`: all endpoints from SPEC §10; `InvalidTransition` → 409, unknown id → 404; LLM or ERP failure → 200/201 with a failure status
-- [ ] `/reject` sets `rejection_reason` (the comment, or "Rejected by approver"); `/retry` with stale recovery
-- [ ] `/health` also checks the DB and the ERP
-- [ ] `tests/test_scenarios.py` (SPEC §14, exactly one expected result each):
-  - [ ] 1 happy path → `SUBMITTED`, HR budget 8,000 → 7,100
-  - [ ] 2 clarification (one question, model + quantity) → reply → `SUBMITTED` with `SAL-200`
-  - [ ] 3 approval → approve → `SUBMITTED`; variant approval → reject → `REJECTED` with `rejection_reason`
-  - [ ] 4a 2× 503 → `SUBMITTED` after 3 attempts
-  - [ ] 4b 5× 503 → `ERP_FAILED` → clear failures → retry → `SUBMITTED`, exactly one ERP requisition
-  - [ ] 4c timeout → `SUBMITTED` after 2 attempts, exactly one ERP requisition
-  - [ ] 5 company car → `REJECTED`
-  - [ ] invalid actions → 409 (e.g. approve while `NEEDS_CLARIFICATION`, retry on a fresh `PROCESSING`)
+- [x] `api/schemas.py`: `CreateRequestIn`, `ReplyIn`, `DecisionIn`, `RequestOut`, `EventOut`, `ArticleOut`, `CostCenterOut`
+- [x] `api/schemas.py`: `RequestOut` with all fields from SPEC §10, including `requester`, `decided_by`, `decision_comment`; money as strings
+- [x] `api/routes.py`: all endpoints from SPEC §10; `InvalidTransition` → 409, unknown id → 404; LLM or ERP failure → 200/201 with a failure status
+- [x] `/reject` sets `rejection_reason` (the comment, or "Rejected by approver"); `/retry` with stale recovery
+- [x] `/health` also checks the DB and the ERP
+- [x] `tests/test_scenarios.py` (SPEC §14, exactly one expected result each):
+  - [x] 1 happy path → `SUBMITTED`, HR budget 8,000 → 7,100
+  - [x] 2 clarification (one question, model + quantity) → reply → `SUBMITTED` with `SAL-200`
+  - [x] 3 approval → approve → `SUBMITTED`; variant approval → reject → `REJECTED` with `rejection_reason`
+  - [x] 4a 2× 503 → `SUBMITTED` after 3 attempts
+  - [x] 4b 5× 503 → `ERP_FAILED` → clear failures → retry → `SUBMITTED`, exactly one ERP requisition
+  - [x] 4c timeout → `SUBMITTED` after 2 attempts, exactly one ERP requisition
+  - [x] 5 company car → `REJECTED`
+  - [x] invalid actions → 409 (e.g. approve while `NEEDS_CLARIFICATION`, retry on a fresh `PROCESSING`), unknown id → 404, invalid body → 422
+  - [x] 4c runs end to end through a transport that drops the first ERP response after the simulator stored it
+- [x] ERP client switched to `httpx2` (SPEC 1.2): Starlette's `TestClient` is `httpx2`-based, and `httpx` exceptions would not have matched
 
 **Done when:** `uv run pytest` is green; all endpoints are visible in `/docs`.
 **Commit:** `feat: rest api and end-to-end scenario tests`
