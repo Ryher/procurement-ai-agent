@@ -174,7 +174,3 @@ PLAN.md         implementation plan with checklists and results
 2. **Independent review.** Three reviewers who saw *only* the spec and the one-paragraph task looked for gaps, contradictions and ambiguities. All three found the same top issue independently: the spec did not say how a reply is attached after a clarification question. The naive way breaks the `tool_use`/`tool_result` pairing, which the real API rejects. That bug would have shown up only in the live run, at the very end. The findings went into SPEC 1.1, together with the FakeLLM's request validation.
 3. **[PLAN.md](PLAN.md)** split the spec into seven milestones with checklists and a "done when" check for each, one commit per milestone. Domain logic was written test-first.
 4. **Spec changes during implementation are versioned.** Example: SPEC 1.2 switched the ERP client from `httpx` to `httpx2`. The scenario tests had shown that FastAPI's test client and the Anthropic SDK use `httpx2`, and mixing the two libraries would have let transport errors slip past the retry logic.
-
-## Scope
-
-This is a portfolio project, built in a day. Deliberately out of scope: authentication and roles (the approver is a free-text name), a web UI (Swagger is the UI), a real ERP integration, async processing (requests are handled synchronously within the HTTP call), and database migrations (`create_all` plus seed data).
