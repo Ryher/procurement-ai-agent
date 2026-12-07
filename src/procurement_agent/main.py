@@ -8,17 +8,27 @@ from procurement_agent.api.routes import router
 from procurement_agent.config import get_settings
 from procurement_agent.db.seed import init_db
 from procurement_agent.db.session import make_engine, make_session_factory
+from procurement_agent.erp.client import ErpClient
 
 
-def create_app(engine: Engine | None = None) -> FastAPI:
-    """Build the app. Tests pass their own (SQLite) engine, so startup never touches PostgreSQL."""
+def create_app(engine: Engine | None = None, erp_client: ErpClient | None = None) -> FastAPI:
+    """Build the app. Tests pass their own engine and ERP client, so startup never touches
+    PostgreSQL or the network."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        db_engine = engine or make_engine(get_settings().database_url)
+        settings = get_settings()
+        db_engine = engine or make_engine(settings.database_url)
         app.state.session_factory = make_session_factory(db_engine)
+        app.state.erp_client = erp_client or ErpClient(
+            base_url=settings.erp_base_url,
+            timeout_s=settings.erp_timeout_s,
+            max_attempts=settings.erp_max_attempts,
+        )
         init_db(db_engine, app.state.session_factory)
         yield
+        if erp_client is None:
+            app.state.erp_client.close()
         if engine is None:
             db_engine.dispose()
 

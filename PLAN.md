@@ -64,23 +64,25 @@ Derived from [SPEC.md](SPEC.md). The spec is the source of truth. If implementat
 
 **Goal:** a realistic, deliberately unreliable ERP, and a client that handles failures correctly.
 
-- [ ] `erp_simulator/main.py`:
-  - [ ] `POST /purchase-requisitions` with the body from SPEC §8 (requires `Idempotency-Key`, 201 on first call, 200 with the stored response on repeats, numbers `PR-10001…`)
-  - [ ] `GET /purchase-requisitions` (list) and `GET /purchase-requisitions/{number}`
-  - [ ] `POST /admin/failures` / `DELETE /admin/failures` (modes `503`, `500`, `timeout`, `400`, with a count); **only POST /purchase-requisitions consumes the counter**
-  - [ ] `timeout` mode: store first, then sleep `ERP_TIMEOUT_SLEEP_S` (lost response)
-  - [ ] `ERP_FAILURE_RATE`, `ERP_LATENCY_MS`
-- [ ] `get_erp_client` dependency in `dependencies.py`
-- [ ] `erp/client.py`:
-  - [ ] `ErpClient.create_requisition(payload, idempotency_key) -> ErpResult`
-  - [ ] `httpx.Client(timeout=ERP_TIMEOUT_S)`, `tenacity` with `ERP_MAX_ATTEMPTS`, exponential backoff with jitter
-  - [ ] retry on timeout, connection error, 5xx, 429; no retry on other 4xx
-  - [ ] `on_attempt` callback so the caller can write `erp_attempt` events
-  - [ ] raises `ErpUnavailable` / `ErpRejected` after the final failure
-- [ ] `tests/test_erp_simulator.py`: idempotency, failure counter consumed only by POST (not by `/health`), `timeout` stores before sleeping (sleep set to 0 in tests), 400 without a key
-- [ ] `tests/test_erp_client.py` (`httpx.MockTransport`, backoff set to 0 in tests): success after 2× 503; gives up after 3 attempts; one attempt only on 400; the same key on every attempt
+- [x] `erp_simulator/main.py`:
+  - [x] `POST /purchase-requisitions` with the body from SPEC §8 (requires `Idempotency-Key`, 201 on first call, 200 with the stored response on repeats, numbers `PR-10001…`)
+  - [x] `GET /purchase-requisitions` (list) and `GET /purchase-requisitions/{number}`
+  - [x] `POST /admin/failures` / `DELETE /admin/failures` (modes `503`, `500`, `timeout`, `400`, with a count); **only POST /purchase-requisitions consumes the counter**
+  - [x] `timeout` mode: store first, then sleep `ERP_TIMEOUT_SLEEP_S` (lost response)
+  - [x] `ERP_FAILURE_RATE`, `ERP_LATENCY_MS`
+- [x] `get_erp_client` dependency in `dependencies.py`
+- [x] `erp/client.py`:
+  - [x] `ErpClient.create_requisition(payload, idempotency_key, *, on_attempt) -> ErpResult` (`replayed=True` on a 200 replay)
+  - [x] `requisition_payload(request)` builds the SPEC §8 body
+  - [x] `httpx.Client(timeout=ERP_TIMEOUT_S)`, `tenacity` with `ERP_MAX_ATTEMPTS`, exponential backoff with jitter
+  - [x] retry on timeout, connection error, 5xx, 429; no retry on other 4xx
+  - [x] `on_attempt` callback so the caller can write `erp_attempt` events
+  - [x] raises `ErpUnavailable` / `ErpRejected` after the final failure (`ErpRejected` also for a malformed 2xx body)
+- [x] `tests/test_erp_simulator.py`: idempotency, failure counter consumed only by POST (not by `/health`), `timeout` stores before sleeping (sleep set to 0 in tests), 400 without a key
+- [x] `tests/test_erp_client.py` (`httpx.MockTransport`, backoff set to 0 in tests): success after 2× 503; gives up after 3 attempts; one attempt only on 400; the same key on every attempt
 
 **Done when:** `uv run pytest` is green; manual check: `docker compose up erp` + `curl` with the same key twice → same requisition number.
+_Verified: also a real 3 s client timeout against the container → retry gets 200 replay, one stored requisition (scenario 4c)._
 **Commit:** `feat: erp simulator and resilient erp client`
 
 ---
