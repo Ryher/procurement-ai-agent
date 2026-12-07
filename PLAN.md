@@ -1,0 +1,172 @@
+# Implementation Plan
+
+Derived from [SPEC.md](SPEC.md). The spec is the source of truth. If implementation shows the spec is wrong, update SPEC.md first, then the code.
+
+## Working rules
+- Work through the milestones in order. Each one ends with **green tests + a commit**.
+- Domain logic (state machine, rules, ERP client) is written **test-first**.
+- No real API calls in automated tests. The live check happens only in M6.
+- Check off tasks here as they are done, so the plan always shows the current state.
+
+## Prerequisites
+- [x] Install `uv`: `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- [x] Docker + Docker Compose available
+- [ ] Anthropic Console account + API key (needed from M6 on)
+
+---
+
+## M1 – Project skeleton (~40 min)
+
+**Goal:** `docker compose up` starts db, agent and erp; `/health` answers on both services.
+
+- [ ] `pyproject.toml` (src layout, hatchling); deps: `fastapi`, `uvicorn[standard]`, `sqlalchemy>=2`, `psycopg[binary]`, `pydantic-settings`, `httpx`, `tenacity`, `anthropic`; dev: `pytest`, `ruff`
+- [ ] `src/procurement_agent/config.py`: `Settings` with all variables from SPEC §11
+- [ ] `src/procurement_agent/db/session.py`: engine and session factory
+- [ ] `src/procurement_agent/dependencies.py`: `get_session`, `get_llm`, `get_erp_client` (overridable in tests)
+- [ ] `src/procurement_agent/db/models.py`: `Article`, `CostCenter`, `PurchaseRequest`, `RequestEvent` (SPEC §4.1, generic `JSON` columns)
+- [ ] `src/procurement_agent/db/seed.py`: seed with ~25–30 English articles (no vehicles) and the 4 cost centers from SPEC §4.2; inserts only into empty tables and never resets `spent`
+- [ ] `src/procurement_agent/main.py`: FastAPI app; lifespan runs `create_all` + seed; `GET /health`
+- [ ] `src/erp_simulator/main.py`: stub app with `GET /health`
+- [ ] `Dockerfile` (python:3.12-slim + uv, one image for both services)
+- [ ] `docker-compose.yml`: `db` (postgres:16, `pg_isready` healthcheck, named volume), `agent` :8000 (`depends_on: condition: service_healthy`), `erp` :8001
+- [ ] `.env.example` (all variables from SPEC §11)
+- [ ] `tests/conftest.py`: SQLite in-memory with `StaticPool` + `check_same_thread=False`, fresh schema and seed per test, `TestClient` with `dependency_overrides`
+- [ ] Smoke test: `/health` returns 200; the seed runs twice without creating duplicates
+
+**Done when:** `uv run pytest` is green; `docker compose up --build` → `curl localhost:8000/health` and `curl localhost:8001/health` return OK.
+**Commit:** `chore: project skeleton with db, seed and docker setup`
+
+---
+
+## M2 – State machine and business rules (~30 min)
+
+**Goal:** all decision logic is deterministic, tested, and independent of LLM and HTTP.
+
+- [ ] `domain/state.py`: `Status` enum including `RECEIVED` (SPEC §5), `ALLOWED_TRANSITIONS` table exactly as in SPEC §5, `InvalidTransition` exception
+- [ ] `transition(session, request_id, expected_from, new_status, **data)`: its own short transaction; locks the row (`with_for_update`, a no-op on SQLite), re-checks the status, writes a `status_changed` event, commits immediately
+- [ ] `is_stale(request, settings)` for stale-state recovery (`STALE_AFTER_S`)
+- [ ] `domain/rules.py`:
+  - [ ] `validate_proposal(session, proposal) -> ValidatedProposal | list[ValidationError]` (unknown or inactive article, quantity ≤ 0, unknown cost center, empty lines, duplicate article)
+  - [ ] recompute prices from the DB as `Decimal` with 2 places; helper `money_str(Decimal) -> "1100.00"` for JSON
+  - [ ] `evaluate_rules(validated, cost_center, settings) -> list[RuleViolation]` (`BUDGET_EXCEEDED`, `ABOVE_THRESHOLD`)
+- [ ] `domain/search.py`: search per SPEC §7.1 (terms, plural normalization, OR scoring, sort, top 5)
+- [ ] `tests/test_state_machine.py`: every allowed transition works, a sample of invalid ones raise, an event is written, stale detection
+- [ ] `tests/test_rules.py`: budget only / threshold only / both / neither; LLM-supplied prices are ignored; each validation error
+- [ ] `tests/test_search.py`: `"laptops"` → both laptops; `"ergonomic office chairs"` → `FUR-CHR-ERG` first; `"car"` → empty
+
+**Done when:** `uv run pytest` is green.
+**Commit:** `feat: state machine, procurement rules and article search`
+
+---
+
+## M3 – ERP simulator and ERP client (~40 min)
+
+**Goal:** a realistic, deliberately unreliable ERP, and a client that handles failures correctly.
+
+- [ ] `erp_simulator/main.py`:
+  - [ ] `POST /purchase-requisitions` with the body from SPEC §8 (requires `Idempotency-Key`, 201 on first call, 200 with the stored response on repeats, numbers `PR-10001…`)
+  - [ ] `GET /purchase-requisitions` (list) and `GET /purchase-requisitions/{number}`
+  - [ ] `POST /admin/failures` / `DELETE /admin/failures` (modes `503`, `500`, `timeout`, `400`, with a count); **only POST /purchase-requisitions consumes the counter**
+  - [ ] `timeout` mode: store first, then sleep `ERP_TIMEOUT_SLEEP_S` (lost response)
+  - [ ] `ERP_FAILURE_RATE`, `ERP_LATENCY_MS`
+- [ ] `erp/client.py`:
+  - [ ] `ErpClient.create_requisition(payload, idempotency_key) -> ErpResult`
+  - [ ] `httpx.Client(timeout=ERP_TIMEOUT_S)`, `tenacity` with `ERP_MAX_ATTEMPTS`, exponential backoff with jitter
+  - [ ] retry on timeout, connection error, 5xx, 429; no retry on other 4xx
+  - [ ] `on_attempt` callback so the caller can write `erp_attempt` events
+  - [ ] raises `ErpUnavailable` / `ErpRejected` after the final failure
+- [ ] `tests/test_erp_simulator.py`: idempotency, failure counter consumed only by POST (not by `/health`), `timeout` stores before sleeping (sleep set to 0 in tests), 400 without a key
+- [ ] `tests/test_erp_client.py` (`httpx.MockTransport`, backoff set to 0 in tests): success after 2× 503; gives up after 3 attempts; one attempt only on 400; the same key on every attempt
+
+**Done when:** `uv run pytest` is green; manual check: `docker compose up erp` + `curl` with the same key twice → same requisition number.
+**Commit:** `feat: erp simulator and resilient erp client`
+
+---
+
+## M4 – Agent: tools, LLM client, orchestrator (~60 min)
+
+**Goal:** the tool loop works end to end with the FakeLLM.
+
+- [ ] `agent/llm.py`:
+  - [ ] `LLMClient` Protocol: `create(system, messages, tools) -> anthropic.types.Message`
+  - [ ] `AnthropicLLMClient` (model, adaptive thinking, `output_config.effort`, `max_tokens=16000`; refusal fallback only if `LLM_REFUSAL_FALLBACK` and the model starts with `claude-opus-` / `claude-sonnet-`, otherwise log a warning)
+- [ ] `tests/fakes.py` (write this **first**):
+  - [ ] `FakeLLM(scripted_messages)` records requests and **validates the structure like the real API** (alternating roles, user first, every `tool_use` paired with a `tool_result` in the next message, `tool_result` blocks first, does not end with an assistant message)
+  - [ ] helpers `tool_use(name, input)`, `text(...)`, `refusal()`, `max_tokens()` that build real `anthropic.types.Message` objects
+- [ ] `tests/test_fake_llm.py`: the validator rejects broken conversations
+- [ ] `agent/prompts.py`: system prompt per SPEC §7.4 (English singular search keywords, deriving the cost center from the department, one clarification message for all missing points, precise rejection rule); cost centers included statically
+- [ ] `agent/tools.py`:
+  - [ ] JSON schemas for the 5 tools (`strict: true`, `additionalProperties: false`, `amount` as a string)
+  - [ ] handlers return `ToolOutcome(content, is_error, terminal, status_change)`
+  - [ ] `search_articles` (uses `domain/search.py`), `check_budget`, `ask_clarification`, `propose_requisition`, `reject_request`
+- [ ] `agent/orchestrator.py` per SPEC §7.2:
+  - [ ] first user message in the "Requester / Purchase request" format
+  - [ ] step counter per run; `MAX_AGENT_STEPS` → `FAILED`
+  - [ ] `stop_reason` handling: `tool_use` / `end_turn` → clarification / `refusal` and everything else → `FAILED`, **not persisted**
+  - [ ] run tools in order, the first successful terminal tool wins, later ones get `is_error` "not executed"
+  - [ ] **atomic turn persistence**: the assistant message (`model_dump(mode="json", exclude_none=True)`), the tool-result message and the status change in one transaction
+  - [ ] `apply_reply(request, message)`: append the text block to the final user message, or as a new user message
+  - [ ] top-level `try/except` → `FAILED` / `ERP_FAILED` with `last_error` and an `error` event
+  - [ ] `submit_request(...)`: `SUBMITTING` (commit) → ERP call without a lock → in one transaction `SUBMITTED` + requisition number + budget charge, or `ERP_FAILED`
+  - [ ] events for each `llm_call`, `tool_call` and `tool_result`
+- [ ] `tests/test_orchestrator.py`: invalid proposal → `is_error` → the model corrects itself; two terminal tools → only the first runs; step limit is per run; refusal is not persisted and retry works; `max_tokens` → `FAILED`; a tool exception → `FAILED` with nothing partial persisted; reply after `ask_clarification` and after an `end_turn` question passes the FakeLLM validator
+
+**Done when:** `uv run pytest` is green.
+**Commit:** `feat: tool-calling agent with orchestrator loop`
+
+---
+
+## M5 – API routes and scenario tests (~40 min)
+
+**Goal:** the full API from SPEC §10, with all demo scenarios automated.
+
+- [ ] `api/schemas.py`: `CreateRequestIn`, `ReplyIn`, `DecisionIn`, `RequestOut`, `EventOut`, `ArticleOut`, `CostCenterOut`
+- [ ] `api/schemas.py`: `RequestOut` with all fields from SPEC §10, including `requester`, `decided_by`, `decision_comment`; money as strings
+- [ ] `api/routes.py`: all endpoints from SPEC §10; `InvalidTransition` → 409, unknown id → 404; LLM or ERP failure → 200/201 with a failure status
+- [ ] `/reject` sets `rejection_reason` (the comment, or "Rejected by approver"); `/retry` with stale recovery
+- [ ] `/health` also checks the DB and the ERP
+- [ ] `tests/test_scenarios.py` (SPEC §14, exactly one expected result each):
+  - [ ] 1 happy path → `SUBMITTED`, HR budget 8,000 → 7,100
+  - [ ] 2 clarification (one question, model + quantity) → reply → `SUBMITTED` with `SAL-200`
+  - [ ] 3 approval → approve → `SUBMITTED`; variant approval → reject → `REJECTED` with `rejection_reason`
+  - [ ] 4a 2× 503 → `SUBMITTED` after 3 attempts
+  - [ ] 4b 5× 503 → `ERP_FAILED` → clear failures → retry → `SUBMITTED`, exactly one ERP requisition
+  - [ ] 4c timeout → `SUBMITTED` after 2 attempts, exactly one ERP requisition
+  - [ ] 5 company car → `REJECTED`
+  - [ ] invalid actions → 409 (e.g. approve while `NEEDS_CLARIFICATION`, retry on a fresh `PROCESSING`)
+
+**Done when:** `uv run pytest` is green; all endpoints are visible in `/docs`.
+**Commit:** `feat: rest api and end-to-end scenario tests`
+
+---
+
+## M6 – Live run against Claude (~20 min)
+
+**Goal:** the 5 demo scenarios from SPEC §14 work with the real model.
+
+- [ ] Create `.env` with `ANTHROPIC_API_KEY`
+- [ ] `docker compose up --build`, run scenarios 1–5 (including 4a–4c) through `/docs`; between runs reset with `docker compose down -v`
+- [ ] Tune the system prompt if the agent asks too much or too little
+- [ ] Optional: `tests/test_live.py` with `@pytest.mark.live` (skipped without a key)
+- [ ] Note the cost per scenario (from the Console) for the README
+
+**Done when:** all 5 scenarios reach the expected final status.
+**Commit:** `chore: tune prompt after live run`
+
+---
+
+## M7 – README and CI (~20 min)
+
+- [ ] `README.md`: what and why, architecture diagram, state diagram, quickstart (`cp .env.example .env`, `docker compose up`), demo walkthrough with example requests, design decisions (LLM proposes, code decides; idempotency; FakeLLM), how to run the tests
+- [ ] `.github/workflows/ci.yml`: checkout → install uv → `uv sync` → `uv run ruff check` → `uv run pytest`
+- [ ] Final check: clean clone → `docker compose up` works
+
+**Commit:** `docs: readme and ci workflow`
+
+---
+
+## Cut list (if time runs short, in this order)
+1. CI workflow
+2. `GET /articles`, `GET /cost-centers`
+3. Random `ERP_FAILURE_RATE` (keep the deterministic `/admin/failures`)
+4. Optional live test
