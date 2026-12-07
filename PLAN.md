@@ -19,19 +19,19 @@ Derived from [SPEC.md](SPEC.md). The spec is the source of truth. If implementat
 
 **Goal:** `docker compose up` starts db, agent and erp; `/health` answers on both services.
 
-- [ ] `pyproject.toml` (src layout, hatchling); deps: `fastapi`, `uvicorn[standard]`, `sqlalchemy>=2`, `psycopg[binary]`, `pydantic-settings`, `httpx`, `tenacity`, `anthropic`; dev: `pytest`, `ruff`
-- [ ] `src/procurement_agent/config.py`: `Settings` with all variables from SPEC §11
-- [ ] `src/procurement_agent/db/session.py`: engine and session factory
-- [ ] `src/procurement_agent/dependencies.py`: `get_session`, `get_llm`, `get_erp_client` (overridable in tests)
-- [ ] `src/procurement_agent/db/models.py`: `Article`, `CostCenter`, `PurchaseRequest`, `RequestEvent` (SPEC §4.1, generic `JSON` columns)
-- [ ] `src/procurement_agent/db/seed.py`: seed with ~25–30 English articles (no vehicles) and the 4 cost centers from SPEC §4.2; inserts only into empty tables and never resets `spent`
-- [ ] `src/procurement_agent/main.py`: FastAPI app; lifespan runs `create_all` + seed; `GET /health`
-- [ ] `src/erp_simulator/main.py`: stub app with `GET /health`
-- [ ] `Dockerfile` (python:3.12-slim + uv, one image for both services)
-- [ ] `docker-compose.yml`: `db` (postgres:16, `pg_isready` healthcheck, named volume), `agent` :8000 (`depends_on: condition: service_healthy`), `erp` :8001
-- [ ] `.env.example` (all variables from SPEC §11)
-- [ ] `tests/conftest.py`: SQLite in-memory with `StaticPool` + `check_same_thread=False`, fresh schema and seed per test, `TestClient` with `dependency_overrides`
-- [ ] Smoke test: `/health` returns 200; the seed runs twice without creating duplicates
+- [x] `pyproject.toml` (src layout, hatchling); deps: `fastapi`, `uvicorn[standard]`, `sqlalchemy>=2`, `psycopg[binary]`, `pydantic-settings`, `httpx`, `tenacity`, `anthropic`; dev: `pytest`, `ruff`
+- [x] `src/procurement_agent/config.py`: `Settings` with all variables from SPEC §11
+- [x] `src/procurement_agent/db/session.py`: engine and session factory
+- [x] `src/procurement_agent/dependencies.py`: `get_session`, `get_app_settings` (`get_erp_client` follows in M3, `get_llm` in M4)
+- [x] `src/procurement_agent/db/models.py`: `Article`, `CostCenter`, `PurchaseRequest`, `RequestEvent` (SPEC §4.1, generic `JSON` columns)
+- [x] `src/procurement_agent/db/seed.py`: seed with ~25–30 English articles (no vehicles) and the 4 cost centers from SPEC §4.2; inserts only into empty tables and never resets `spent`
+- [x] `src/procurement_agent/main.py`: FastAPI app; lifespan runs `create_all` + seed; `GET /health`
+- [x] `src/erp_simulator/main.py`: stub app with `GET /health`
+- [x] `Dockerfile` (python:3.12-slim + uv, one image for both services)
+- [x] `docker-compose.yml`: `db` (postgres:16, `pg_isready` healthcheck, named volume), `agent` :8000 (`depends_on: condition: service_healthy`), `erp` :8001
+- [x] `.env.example` (all variables from SPEC §11)
+- [x] `tests/conftest.py`: SQLite in-memory with `StaticPool` + `check_same_thread=False`, fresh schema and seed per test, `TestClient` via `create_app(engine=...)` (dependency overrides for LLM/ERP follow in M3/M4)
+- [x] Smoke test: `/health` returns 200; the seed runs twice without creating duplicates
 
 **Done when:** `uv run pytest` is green; `docker compose up --build` → `curl localhost:8000/health` and `curl localhost:8001/health` return OK.
 **Commit:** `chore: project skeleton with db, seed and docker setup`
@@ -69,6 +69,7 @@ Derived from [SPEC.md](SPEC.md). The spec is the source of truth. If implementat
   - [ ] `POST /admin/failures` / `DELETE /admin/failures` (modes `503`, `500`, `timeout`, `400`, with a count); **only POST /purchase-requisitions consumes the counter**
   - [ ] `timeout` mode: store first, then sleep `ERP_TIMEOUT_SLEEP_S` (lost response)
   - [ ] `ERP_FAILURE_RATE`, `ERP_LATENCY_MS`
+- [ ] `get_erp_client` dependency in `dependencies.py`
 - [ ] `erp/client.py`:
   - [ ] `ErpClient.create_requisition(payload, idempotency_key) -> ErpResult`
   - [ ] `httpx.Client(timeout=ERP_TIMEOUT_S)`, `tenacity` with `ERP_MAX_ATTEMPTS`, exponential backoff with jitter
@@ -87,6 +88,7 @@ Derived from [SPEC.md](SPEC.md). The spec is the source of truth. If implementat
 
 **Goal:** the tool loop works end to end with the FakeLLM.
 
+- [ ] `get_llm` dependency in `dependencies.py`
 - [ ] `agent/llm.py`:
   - [ ] `LLMClient` Protocol: `create(system, messages, tools) -> anthropic.types.Message`
   - [ ] `AnthropicLLMClient` (model, adaptive thinking, `output_config.effort`, `max_tokens=16000`; refusal fallback only if `LLM_REFUSAL_FALLBACK` and the model starts with `claude-opus-` / `claude-sonnet-`, otherwise log a warning)

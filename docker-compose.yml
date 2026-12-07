@@ -1,0 +1,46 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: procurement
+      POSTGRES_PASSWORD: procurement
+      POSTGRES_DB: procurement
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U procurement -d procurement"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  erp:
+    build: .
+    image: procurement-agent:local
+    command: ["uvicorn", "erp_simulator.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "8001:8001"
+
+  agent:
+    build: .
+    image: procurement-agent:local
+    command: ["uvicorn", "procurement_agent.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Container-internal addresses; they override any value from .env.
+      DATABASE_URL: postgresql+psycopg://procurement:procurement@db:5432/procurement
+      ERP_BASE_URL: http://erp:8001
+    depends_on:
+      db:
+        condition: service_healthy
+      erp:
+        condition: service_started
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:
