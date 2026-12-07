@@ -1,6 +1,6 @@
 # Procurement AI Agent: Specification
 
-**Version 1.2** (2026-12-07), see the changelog in §16.
+**Version 1.3** (2026-12-07), see the changelog in §16.
 
 ## 1. Purpose
 
@@ -296,10 +296,10 @@ Then clear `clarification_question` and start a new run. This keeps every `tool_
 ### 7.3 LLM client
 - `LLMClient` Protocol with one method `create(system, messages, tools) -> anthropic.types.Message`.
 - `AnthropicLLMClient`:
-  - model from `LLM_MODEL`, default `claude-opus-5-5` (e.g. `claude-haiku-5-5` for cheap demos)
+  - model from `LLM_MODEL`, default `claude-haiku-5-5`: the cheapest current model, and it passed every demo scenario live. Switch to `claude-sonnet-5-5` or `claude-opus-5-5` for harder requests.
   - adaptive thinking; `output_config.effort` from `LLM_EFFORT` (default `medium`); `max_tokens` 16000
   - the SDK's built-in retries (`max_retries=2`)
-  - **refusal fallback:** if `LLM_REFUSAL_FALLBACK=true` **and** the model name starts with `claude-opus-` or `claude-sonnet-`, send `fallbacks: "default"` with beta `server-side-fallback-2026-07-01` on the beta Messages endpoint. For any other model, the flag is ignored and a warning is logged at startup.
+  - **refusal fallback** (default off, because Haiku has no server-side fallback): if `LLM_REFUSAL_FALLBACK=true` **and** the model name starts with `claude-opus-` or `claude-sonnet-`, send `fallbacks: "default"` with beta `server-side-fallback-2026-07-01` on the beta Messages endpoint. For any other model, the flag is ignored and a warning is logged at startup.
 - `FakeLLM` (tests):
   - returns scripted `anthropic.types.Message` objects in order
   - records every request it receives
@@ -392,9 +392,9 @@ Separate FastAPI app with an in-memory store (data is lost on restart, which is 
 
 ```
 ANTHROPIC_API_KEY=
-LLM_MODEL=claude-opus-5-5
+LLM_MODEL=claude-haiku-5-5
 LLM_EFFORT=medium
-LLM_REFUSAL_FALLBACK=true
+LLM_REFUSAL_FALLBACK=false   # set true with an Opus or Sonnet model
 MAX_AGENT_STEPS=10
 STALE_AFTER_S=120
 DATABASE_URL=postgresql+psycopg://procurement:procurement@db:5432/procurement
@@ -508,6 +508,8 @@ See [PLAN.md](PLAN.md).
 ---
 
 ## 16. Changelog
+
+**1.3** (2026-12-07): default model `claude-haiku-5-5` instead of `claude-opus-5-5` (owner's decision after the live run: cheapest model, all demo scenarios passed); `LLM_REFUSAL_FALLBACK` defaults to `false` accordingly.
 
 **1.2** (2026-12-07): HTTP library for the ERP client is `httpx2` instead of `httpx` (found in M5: Starlette's `TestClient` and the Anthropic SDK use `httpx2`, and mixing both would let transport errors escape the retry logic).
 

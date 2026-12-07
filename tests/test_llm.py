@@ -48,7 +48,9 @@ def test_supports_refusal_fallback(model: str, expected: bool) -> None:
 
 
 def test_opus_uses_beta_endpoint_with_default_fallbacks(monkeypatch: pytest.MonkeyPatch) -> None:
-    client, standard, beta = client_with_capture(monkeypatch, llm_effort="high")
+    client, standard, beta = client_with_capture(
+        monkeypatch, llm_model="claude-opus-5-5", llm_refusal_fallback=True, llm_effort="high"
+    )
 
     client.create(system="sys", messages=MESSAGES, tools=TOOLS)
 
@@ -70,7 +72,9 @@ def test_haiku_ignores_fallback_flag_with_warning(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level(logging.WARNING):
-        client, standard, beta = client_with_capture(monkeypatch, llm_model="claude-haiku-5-5")
+        client, standard, beta = client_with_capture(
+            monkeypatch, llm_model="claude-haiku-5-5", llm_refusal_fallback=True
+        )
     assert "LLM_REFUSAL_FALLBACK is ignored" in caplog.text
 
     client.create(system="sys", messages=MESSAGES, tools=TOOLS)
@@ -81,9 +85,20 @@ def test_haiku_ignores_fallback_flag_with_warning(
 
 
 def test_fallback_can_be_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
-    client, standard, beta = client_with_capture(monkeypatch, llm_refusal_fallback=False)
+    client, standard, beta = client_with_capture(
+        monkeypatch, llm_model="claude-opus-5-5", llm_refusal_fallback=False
+    )
     client.create(system="sys", messages=MESSAGES, tools=TOOLS)
     assert beta.calls == [] and len(standard.calls) == 1
+
+
+def test_defaults_are_haiku_without_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    defaults = Settings(_env_file=None)
+    assert defaults.llm_model == "claude-haiku-5-5"
+    assert defaults.llm_refusal_fallback is False
+    client, standard, beta = client_with_capture(monkeypatch)
+    client.create(system="sys", messages=MESSAGES, tools=TOOLS)
+    assert beta.calls == [] and standard.calls[0]["model"] == "claude-haiku-5-5"
 
 
 def test_tool_schemas_are_strict() -> None:

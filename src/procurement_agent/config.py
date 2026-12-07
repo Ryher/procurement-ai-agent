@@ -13,9 +13,9 @@ class Settings(BaseSettings):
 
     # LLM
     anthropic_api_key: SecretStr | None = None
-    llm_model: str = "claude-opus-5-5"
+    llm_model: str = "claude-haiku-5-5"  # cheapest current model; passed all demo scenarios
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
-    llm_refusal_fallback: bool = True
+    llm_refusal_fallback: bool = False  # only Opus/Sonnet have server-side fallbacks
     max_agent_steps: int = 10
 
     # State handling
