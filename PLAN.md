@@ -42,17 +42,18 @@ Derived from [SPEC.md](SPEC.md). The spec is the source of truth. If implementat
 
 **Goal:** all decision logic is deterministic, tested, and independent of LLM and HTTP.
 
-- [ ] `domain/state.py`: `Status` enum including `RECEIVED` (SPEC §5), `ALLOWED_TRANSITIONS` table exactly as in SPEC §5, `InvalidTransition` exception
-- [ ] `transition(session, request_id, expected_from, new_status, **data)`: its own short transaction; locks the row (`with_for_update`, a no-op on SQLite), re-checks the status, writes a `status_changed` event, commits immediately
-- [ ] `is_stale(request, settings)` for stale-state recovery (`STALE_AFTER_S`)
-- [ ] `domain/rules.py`:
-  - [ ] `validate_proposal(session, proposal) -> ValidatedProposal | list[ValidationError]` (unknown or inactive article, quantity ≤ 0, unknown cost center, empty lines, duplicate article)
-  - [ ] recompute prices from the DB as `Decimal` with 2 places; helper `money_str(Decimal) -> "1100.00"` for JSON
-  - [ ] `evaluate_rules(validated, cost_center, settings) -> list[RuleViolation]` (`BUDGET_EXCEEDED`, `ABOVE_THRESHOLD`)
-- [ ] `domain/search.py`: search per SPEC §7.1 (terms, plural normalization, OR scoring, sort, top 5)
-- [ ] `tests/test_state_machine.py`: every allowed transition works, a sample of invalid ones raise, an event is written, stale detection
-- [ ] `tests/test_rules.py`: budget only / threshold only / both / neither; LLM-supplied prices are ignored; each validation error
-- [ ] `tests/test_search.py`: `"laptops"` → both laptops; `"ergonomic office chairs"` → `FUR-CHR-ERG` first; `"car"` → empty
+- [x] `domain/state.py`: `Status` enum including `RECEIVED` (SPEC §5), `ALLOWED_TRANSITIONS` table exactly as in SPEC §5, `InvalidTransition` exception
+- [x] `transition(session, request_id, new_status, *, expected_from, fields, event_data, commit=True)`: its own short transaction (or `commit=False` for atomic turns); locks the row (`with_for_update`, a no-op on SQLite), re-checks the status, writes a `status_changed` event, commits immediately
+- [x] `is_stale(request, *, stale_after_s, now)` for stale-state recovery (`STALE_AFTER_S`)
+- [x] `domain/rules.py`:
+  - [x] `validate_proposal(session, proposal) -> ValidatedProposal | list[ValidationError]` (unknown or inactive article, quantity ≤ 0, unknown cost center, empty lines, duplicate article)
+  - [x] recompute prices from the DB as `Decimal` with 2 places; helper `money_str(Decimal) -> "1100.00"` for JSON
+  - [x] `evaluate_rules(validated, cost_center, *, approval_threshold) -> list[RuleViolation]` (`BUDGET_EXCEEDED`, `ABOVE_THRESHOLD`)
+- [x] `domain/search.py`: search per SPEC §7.1 (terms, plural normalization, OR scoring, sort, top 5)
+- [x] `tests/test_state_machine.py`: every allowed transition works, a sample of invalid ones raise, an event is written, stale detection
+- [x] `tests/test_rules.py`: budget only / threshold only / both / neither; LLM-supplied prices are ignored; each validation error
+- [x] `tests/test_search.py`: `"laptops"` → both laptops; `"ergonomic office chairs"` → `FUR-CHR-ERG` first; `"car"` → empty
+- [x] Optional: `TEST_DATABASE_URL=postgresql+psycopg://…` runs the whole suite against a real PostgreSQL (row locks, Numeric, time zones)
 
 **Done when:** `uv run pytest` is green.
 **Commit:** `feat: state machine, procurement rules and article search`
